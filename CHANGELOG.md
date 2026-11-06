@@ -2,6 +2,12 @@
 
 ## v0.1.1
 
+### Added
+
+- Choosing the selected orientation again turns the reader 180 degrees, and choosing it once more turns it back. The other orientation is always shown upright. The turn lasts until reboot, and views outside the reader stay upright. Rotation and touch in all four orientations were confirmed on Clara Colour N367 with firmware 4.46.23852.
+- While turned, the popup shows the option in use with "180°" after its translated name and an upside-down icon. This has not been tested on a device yet.
+- Firmware checks for 4.38.23852 and 4.46.23852, the current releases.
+
 ### Changed
 
 - The two touch hooks are optional on Clara 2E, which keeps Nickel's own touch transform. Every other model still rolls back all hooks if either touch hook is missing.

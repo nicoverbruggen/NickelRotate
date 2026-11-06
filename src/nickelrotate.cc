@@ -30,10 +30,25 @@
 
 static std::atomic<bool> enabled(false);
 static std::atomic<int> orientation(nr::Portrait);
+// The row the user turned 180 degrees in the reader, nr::Portrait or
+// nr::Landscape, or 0. Kept in memory only, so every boot starts upright.
+static std::atomic<int> flipped(0);
 static int portraitWidth = 0, portraitHeight = 0;
 static nr::TouchMapping touchMapping = nr::UnsupportedDevice;
 static thread_local nr::Permission permission = {false, false};
 static thread_local bool mappingTouch = false;
+// Set while Nickel applies an orientation mask. Calls outside it, such as a
+// reapply after wake, keep the screen's current orientation.
+// `bump` asks the next read of the saved lock for a changed mask.
+struct OrientationState { bool inside, reader, seen; int bump; };
+static thread_local OrientationState orientationState = {false, false, false, 0};
+struct OrientationScope {
+    OrientationState saved;
+    OrientationScope(bool reader, int bump) : saved(orientationState) { orientationState = {true, reader, false, bump}; }
+    ~OrientationScope() { orientationState = saved; }
+    OrientationScope(const OrientationScope &) = delete;
+    OrientationScope &operator=(const OrientationScope &) = delete;
+};
 
 static int (*realAllowable)(const void *, void *) = nullptr;
 static void (*realReadingMenu)(void *) = nullptr;
@@ -43,6 +58,11 @@ static bool (*realHasSensor)(const void *) = nullptr;
 static bool (*realForceLandscape)(void *) = nullptr;
 static QPoint (*realMapFromDevice)(const void *, const QPoint &) = nullptr;
 static QPoint (*realTransformMap)(const QTransform *, const QPoint &) = nullptr;
+static void (*realPortraitSelected)(QObject *) = nullptr;
+static void (*realLandscapeSelected)(QObject *) = nullptr;
+static void (*realUpdateMask)(void *, void *) = nullptr;
+static void (*realOrientationChange)(QScreen *, Qt::ScreenOrientation) = nullptr;
+static int (*realLockedOrientation)(void *) = nullptr;
 static const __cxxabiv1::__class_type_info *abstractType = nullptr;
 
 // NickelHook has already loaded every hooked library. Tests replace this.
@@ -61,8 +81,15 @@ NR_EXPORT int nr_allowable(const void *self, void *controller) {
     if (!enabled.load(std::memory_order_acquire)) return realAllowable(self, controller);
     QObject *object = controllerObject(controller);
     const char *name = object ? object->metaObject()->className() : "unknown";
-    nr::PermissionScope scope(permission, nr::readingController(name));
-    return realAllowable(self, controller);
+    int allowed;
+    {
+        nr::PermissionScope scope(permission, nr::readingController(name));
+        allowed = realAllowable(self, controller);
+    }
+    // updateOrientationMask applies the saved lock only when landscape is
+    // allowed, so that is where a flipped row applies too.
+    if (orientationState.inside) orientationState.reader = allowed & nr::Landscape;
+    return allowed;
 }
 
 NR_EXPORT void nr_reading_menu(void *self) {
@@ -83,6 +110,35 @@ static void invalidatePopupLayout(QLayout *layout) {
     layout->invalidate();
 }
 
+// Nickel has no translated label for the inverted orientations, so the row in
+// use keeps its translated text plus " 180°" and shows its icon upside down.
+static QString turnedSuffix() { return QString::fromUtf8(" 180\u00b0"); }
+
+static void setRowText(QLabel *label, bool turned) {
+    QString text = label->text();
+    if (text.endsWith(turnedSuffix())) text.chop(turnedSuffix().size());
+    if (turned) text += turnedSuffix();
+    if (text != label->text()) label->setText(text);
+}
+
+// Call after Nickel's setSelectedItem, which reloads both icons.
+static void markTurnedRow(QWidget *popup) {
+    const int current = orientation.load(std::memory_order_acquire);
+    for (int row : {nr::Portrait, nr::Landscape}) {
+        const bool turned = current == (row == nr::Portrait ? nr::InvertedPortrait : nr::InvertedLandscape);
+        if (auto *label = popup->findChild<QLabel *>(QString::fromLatin1(row == nr::Portrait ? "labelPortrait" : "labelLandscape")))
+            setRowText(label, turned);
+        auto *icon = popup->findChild<QLabel *>(QString::fromLatin1(row == nr::Portrait ? "portraitImage" : "landscapeImage"));
+        if (!turned || !icon) continue;
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+        const QPixmap pixmap = icon->pixmap(Qt::ReturnByValue);
+#else
+        const QPixmap pixmap = icon->pixmap() ? *icon->pixmap() : QPixmap();
+#endif
+        if (!pixmap.isNull()) icon->setPixmap(pixmap.transformed(QTransform().rotate(180)));
+    }
+}
+
 static void preparePopupWidth(QWidget *popup) {
     QLayout *layout = popup->layout();
     auto *autoRow = popup->findChild<QWidget *>(QStringLiteral("autoRotateContainer"));
@@ -99,15 +155,21 @@ static void preparePopupWidth(QWidget *popup) {
     }
     int width = 0;
     // setSelectedItem only changes pixmaps. Measure both states before any
-    // paint, then show the current orientation until Nickel loads its lock.
+    // paint, with the longer turned labels, then show the current orientation
+    // until Nickel loads its lock.
+    QList<QLabel *> rowLabels;
+    for (const char *name : {"labelPortrait", "labelLandscape"})
+        if (auto *label = popup->findChild<QLabel *>(QString::fromLatin1(name))) rowLabels.append(label);
+    for (QLabel *label : rowLabels) setRowText(label, true);
     for (int item : {nr::Portrait, nr::Landscape}) {
         realSelectedItem(popup, item);
         invalidatePopupLayout(layout);
         width = qMax(width, layout->totalSizeHint().width());
     }
+    for (QLabel *label : rowLabels) setRowText(label, false);
     const int current = orientation.load(std::memory_order_acquire);
-    realSelectedItem(popup, current == nr::Landscape || current == nr::InvertedLandscape
-        ? nr::Landscape : nr::Portrait);
+    realSelectedItem(popup, nr::orientationFamily(current) == nr::Landscape ? nr::Landscape : nr::Portrait);
+    markTurnedRow(popup);
     invalidatePopupLayout(layout);
 
     // Nickel's sizeHint is Auto's text width + 3 * Auto's icon geometry width.
@@ -150,6 +212,7 @@ NR_EXPORT void nr_selected_item(QWidget *popup, int selected) {
             ? nr::Landscape : nr::Portrait;
     }
     realSelectedItem(popup, selected);
+    markTurnedRow(popup);
 }
 
 NR_EXPORT bool nr_has_sensor(const void *self) {
@@ -186,6 +249,58 @@ NR_EXPORT QPoint nr_transform_map(const QTransform *transform, const QPoint &poi
     const nr::Point mapped = nr::rotatePoint({point.x(), point.y()}, current, portraitWidth, portraitHeight);
     return QPoint(mapped.x, mapped.y);
 }
+
+NR_EXPORT void nr_update_mask(void *self, void *controller) {
+    if (!enabled.load(std::memory_order_acquire)) { realUpdateMask(self, controller); return; }
+    OrientationScope scope(false, 0);
+    realUpdateMask(self, controller);
+}
+
+NR_EXPORT void nr_orientation_change(QScreen *screen, Qt::ScreenOrientation o) {
+    if (enabled.load(std::memory_order_acquire) && orientationState.inside) {
+        orientationState.seen = true;
+        o = static_cast<Qt::ScreenOrientation>(nr::applyFlip(o, flipped.load(std::memory_order_acquire), orientationState.reader));
+    }
+    realOrientationChange(screen, o);
+}
+
+// Nickel's orientation manager ignores a mask that did not change, which is
+// what tapping the current row saves. Return the lock plus one bit from the
+// other row so the manager runs its full update: it saves stylus markup,
+// updates the status bar icon and keeps the current orientation, which the
+// hook above then turns. The saved preference itself is not changed.
+NR_EXPORT int nr_locked_orientation(void *self) {
+    const int lock = realLockedOrientation(self);
+    if (!enabled.load(std::memory_order_acquire) || !orientationState.inside || !orientationState.bump) return lock;
+    const int row = orientationState.bump;
+    if (lock != (row == nr::Portrait ? nr::Portrait | nr::InvertedPortrait : nr::Landscape | nr::InvertedLandscape))
+        return lock;
+    orientationState.bump = 0;
+    // Alternate the extra bit so consecutive taps never repeat a mask. The
+    // popup runs on the GUI thread only.
+    static bool other = false;
+    other = !other;
+    if (row == nr::Portrait) return lock | (other ? nr::InvertedLandscape : nr::Landscape);
+    return lock | (other ? nr::InvertedPortrait : nr::Portrait);
+}
+
+// Tapping the current row turns it 180 degrees; tapping it again turns it
+// back. Choosing the other row shows that row upright.
+static void selectRow(QObject *popup, int row, void (*real)(QObject *)) {
+    if (!enabled.load(std::memory_order_acquire)) { real(popup); return; }
+    const bool current = nr::orientationFamily(orientation.load(std::memory_order_acquire)) == row;
+    flipped.store(current && flipped.load(std::memory_order_acquire) != row ? row : 0, std::memory_order_release);
+    OrientationScope scope(true, current ? row : 0);
+    real(popup);
+    // Fallback if Nickel still skipped the update: apply the turn directly.
+    if (current && !orientationState.seen) {
+        const int o = nr::applyFlip(row, flipped.load(std::memory_order_acquire), true);
+        realOrientationChange(QGuiApplication::primaryScreen(), static_cast<Qt::ScreenOrientation>(o));
+    }
+}
+
+NR_EXPORT void nr_portrait_selected(QObject *popup) { selectRow(popup, nr::Portrait, realPortraitSelected); }
+NR_EXPORT void nr_landscape_selected(QObject *popup) { selectRow(popup, nr::Landscape, realLandscapeSelected); }
 
 static void screenChanged(QScreen *screen) {
     const int current = screen->orientation();
@@ -273,6 +388,18 @@ static struct nh_hook hooks[] = {
     { .sym = "_ZNK6Device20hasOrientationSensorEv", .sym_new = "nr_has_sensor", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(realHasSensor) },
     //nb hook libnickel 4.38.23684 * _ZN11DevSettings19forceAllowLandscapeEv
     { .sym = "_ZN11DevSettings19forceAllowLandscapeEv", .sym_new = "nr_force_landscape", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(realForceLandscape) },
+    // The popup emits these signals through the PLT. Its controller's slots
+    // are connected by member pointer, so hooking them would miss taps.
+    //nb hook libnickel 4.38.23684 * _ZN11RotatePopup16portraitSelectedEv
+    { .sym = "_ZN11RotatePopup16portraitSelectedEv", .sym_new = "nr_portrait_selected", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(realPortraitSelected) },
+    //nb hook libnickel 4.38.23684 * _ZN11RotatePopup17landscapeSelectedEv
+    { .sym = "_ZN11RotatePopup17landscapeSelectedEv", .sym_new = "nr_landscape_selected", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(realLandscapeSelected) },
+    //nb hook libnickel 4.38.23684 * _ZN20MainWindowController21updateOrientationMaskEP18AbstractController
+    { .sym = "_ZN20MainWindowController21updateOrientationMaskEP18AbstractController", .sym_new = "nr_update_mask", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(realUpdateMask) },
+    //nb hook libnickel 4.38.23684 * _ZN22QWindowSystemInterface29handleScreenOrientationChangeEP7QScreenN2Qt17ScreenOrientationE
+    { .sym = "_ZN22QWindowSystemInterface29handleScreenOrientationChangeEP7QScreenN2Qt17ScreenOrientationE", .sym_new = "nr_orientation_change", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(realOrientationChange) },
+    //nb hook libnickel 4.38.23684 * _ZN19ApplicationSettings17lockedOrientationEv
+    { .sym = "_ZN19ApplicationSettings17lockedOrientationEv", .sym_new = "nr_locked_orientation", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(realLockedOrientation) },
     // NickelBench does not record libkevdevtouch. Both touch hooks are checked
     // against extracted firmware by test/verify_firmware.py. They are optional
     // for Clara 2E only; init rolls back when another model is missing them.

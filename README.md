@@ -11,6 +11,8 @@ NickelRotate is experimental. Rotation and touch have been tested on Clara BW an
 
 The reading menu gains Kobo's native rotation button with Portrait and Landscape options. Auto rotation is hidden because these Clara models have no orientation sensor. When no orientation lock is saved, the popup highlights the current orientation. Its width fits both selected icon states, so switching options does not resize it.
 
+Tapping the orientation that is already selected turns the reader 180 degrees, and tapping it again turns it back. Choosing the other orientation shows it upright. While turned, the popup shows the option in use as its translated name followed by "180°", with its icon upside down. The turn lasts until the next reboot. Home, Library and general settings stay upright, and the book reopens turned.
+
 Kobo saves the reading orientation in its existing preference. NickelRotate permits landscape in the reader, table of contents, advanced font settings, annotation entry and bookmarks. Kobo's controller restrictions still apply, including for audiobooks. Returning to the reader restores the reading preference.
 
 ## Why was this made?
@@ -35,7 +37,7 @@ Clara BW and Colour require **4.45 or newer within 4.x**. Experimental Clara HD 
 
 All five model revisions above are enabled. P365 uses the same implementation as N365. HD, 2E and P365 remain unverified without device tests. Devices with other hardware UUIDs stay inactive.
 
-The required firmware hooks have been checked on 4.38.23684, 4.38.23697, 4.38.23828, 4.45.23697 and 4.46.23836. 4.38.23828 is the current release for Clara HD and Clara 2E; it is newer than the NickelBench database, so it was checked only with `test/verify_firmware.py` against Kobo's official update packages. Later 4.x versions remain unverified. All six reader hooks must resolve before the mod activates, and the two touch hooks must resolve on every model except Clara 2E, which keeps Nickel's own touch transform. The final v0.1 popup fixes have been confirmed on the BW; they have not been retested on the Colour. Broader checks such as text selection, sleep/wake, EPUB and on-device behaviour on 4.46 remain incomplete.
+The required firmware hooks have been checked on 4.38.23684, 4.38.23697, 4.38.23828, 4.38.23852, 4.45.23697, 4.46.23836 and 4.46.23852. 4.38.23852 (Clara HD, Clara 2E) and 4.46.23852 (Clara BW, Clara Colour) are the current releases; 4.38.23828 and both current releases are newer than the NickelBench database, so they were checked only with `test/verify_firmware.py` against Kobo's official update packages. Later 4.x versions remain unverified. All eleven reader hooks must resolve before the mod activates, and the two touch hooks must resolve on every model except Clara 2E, which keeps Nickel's own touch transform. The final v0.1 popup fixes have been confirmed on the BW; they have not been retested on the Colour. The 180-degree turn, including its touch mapping, has been confirmed on the Colour with firmware 4.46.23852; the popup's 180° label has not been tested on a device yet. Broader checks such as text selection, sleep/wake, EPUB and on-device behaviour on 4.46 remain incomplete.
 
 ## Safety
 
@@ -52,7 +54,7 @@ The startup failsafe does not detect touch problems found later while reading. I
 
 ### Required hooks
 
-Rotation and touch correction must work together. The six reader hooks and the controller lookup are always required. The two touch hooks are required on every model that needs the touch correction; only Clara 2E, which keeps Nickel's own touch transform, may run without them. If a required target cannot be resolved, NickelHook rolls back the hooks it applied. Unsupported models, firmware versions, the disable marker and unexpected screen geometry keep NickelRotate inactive, and NickelRotate then restores every hook so Nickel runs unmodified.
+Rotation and touch correction must work together. The eleven reader hooks and the controller lookup are always required. The two touch hooks are required on every model that needs the touch correction; only Clara 2E, which keeps Nickel's own touch transform, may run without them. If a required target cannot be resolved, NickelHook rolls back the hooks it applied. Unsupported models, firmware versions, the disable marker and unexpected screen geometry keep NickelRotate inactive, and NickelRotate then restores every hook so Nickel runs unmodified.
 
 ## Build
 
@@ -69,7 +71,7 @@ This builds `KoboRoot.tgz` and runs compatibility and package checks in the [Nic
 
 Remove the old `Allow rotation on all devices` binary patch first. NickelRotate does not undo that patch's changes to the rotation popup.
 
-Copy `KoboRoot.tgz` to the Kobo's hidden `.kobo` folder. Safely eject, unplug and let the Kobo install the package. Reboot if installation does not start. Open a book and its reading menu, tap the rotation button, then choose Portrait or Landscape.
+Copy `KoboRoot.tgz` to the Kobo's hidden `.kobo` folder. Safely eject, unplug and let the Kobo install the package. Reboot if installation does not start. Open a book and its reading menu, tap the rotation button, then choose Portrait or Landscape. Choose the selected option again to turn it 180 degrees.
 
 ## Uninstall
 

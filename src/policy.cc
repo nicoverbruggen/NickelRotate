@@ -97,4 +97,16 @@ Point rotatePoint(Point p, int orientation, int width, int height) {
     }
 }
 
+int orientationFamily(int orientation) {
+    if (orientation == Portrait || orientation == InvertedPortrait) return Portrait;
+    if (orientation == Landscape || orientation == InvertedLandscape) return Landscape;
+    return 0;
+}
+
+int applyFlip(int orientation, int flipped, bool reader) {
+    const int base = orientationFamily(orientation);
+    if (!base || !reader || !(flipped & base)) return base ? base : orientation;
+    return base == Portrait ? InvertedPortrait : InvertedLandscape;
+}
+
 }

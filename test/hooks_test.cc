@@ -112,9 +112,11 @@ static void stockSelectedItem(QWidget *popup, int selected) {
         auto *icon = popup->findChild<QLabel *>(name);
         const int item = std::strcmp(name, "portraitImage") == 0 ? 1 : 2;
         const bool hit = (selected & 3) == item;
-        QPixmap pixmap(hit ? 70 : 42, 70);
-        pixmap.fill(Qt::black);
-        icon->setPixmap(pixmap);
+        // A white top-left pixel shows whether the mod turned the icon.
+        QImage image(hit ? 70 : 42, 70, QImage::Format_RGB32);
+        image.fill(Qt::black);
+        image.setPixel(0, 0, qRgb(255, 255, 255));
+        icon->setPixmap(QPixmap::fromImage(image));
     }
 }
 
@@ -201,6 +203,29 @@ static QObject *stockWidthPopup(QObject *object, QObject *) {
     return object;
 }
 
+// The row in use reads "<translated label> 180°" with an upside-down icon
+// while the reader is turned; every other row is unchanged.
+static void assertTurnedRow(QWidget &popup, int current, const QString &portrait = "Portrait",
+                            const QString &landscape = "Landscape") {
+    const QString suffix = QString::fromUtf8(" 180\u00b0");
+    for (int row : {nr::Portrait, nr::Landscape}) {
+        const bool turned = current == row * 4;
+        auto *label = popup.findChild<QLabel *>(row == nr::Portrait ? "labelPortrait" : "labelLandscape");
+        const QString base = row == nr::Portrait ? portrait : landscape;
+        if (label->text() != (turned ? base + suffix : base))
+            fprintf(stderr, "row %d label '%s' with orientation %d\n", row, qPrintable(label->text()), current);
+        assert(label->text() == (turned ? base + suffix : base));
+        auto *icon = popup.findChild<QLabel *>(row == nr::Portrait ? "portraitImage" : "landscapeImage");
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+        const QImage image = icon->pixmap(Qt::ReturnByValue).toImage();
+#else
+        const QImage image = icon->pixmap()->toImage();
+#endif
+        const QPoint marker = turned ? QPoint(image.width() - 1, image.height() - 1) : QPoint(0, 0);
+        assert(image.pixel(marker) == qRgb(255, 255, 255));
+    }
+}
+
 static void popupSelectionAndWidth() {
     realSelectedItem = stockSelectedItem;
     realRotatePopup = stockWidthPopup;
@@ -218,10 +243,12 @@ static void popupSelectionAndWidth() {
                 assert(nr_rotate_popup(&popup, nullptr) == &popup);
                 const int firstHint = popup.sizeHint().width();
                 auto *autoIcon = popup.findChild<QWidget *>("autoRotateImage");
-                for (int current : {initial, initial == 1 ? 2 : 1, initial}) {
+                const int other = initial == 1 ? 2 : 1;
+                for (int current : {initial, other, initial * 4, other * 4, initial}) {
                     orientation.store(current);
+                    const int row = nr::orientationFamily(current);
                     // Device traces contain paired orientation masks, 5 and 10.
-                    for (int requested : {current == 1 ? 5 : 10, 0, 3, 15}) {
+                    for (int requested : {row == 1 ? 5 : 10, 0, 3, 15}) {
                         popup.savedMask = requested;
                         popup.visibleWidths.clear();
                         popup.open();
@@ -233,7 +260,8 @@ static void popupSelectionAndWidth() {
                         }
                         assert(popup.width() == firstHint);
                         assert(popup.width() >= popup.layout()->totalSizeHint().width());
-                        assert(selectedItem == (requested == 0 || requested == 3 || requested == 15 ? current : requested));
+                        assert(selectedItem == (requested == 0 || requested == 3 || requested == 15 ? row : requested));
+                        assertTurnedRow(popup, current, popup.portraitText, popup.landscapeText);
                         popup.hide();
                         // The device's hidden icon goes from 100 to 41 pixels
                         // after layout. The next open must keep the same visible width.
@@ -250,8 +278,10 @@ static void popupSelectionAndWidth() {
     auto *autoIcon = popup.findChild<QWidget *>("autoRotateImage");
     assert(autoIcon->minimumWidth() == 0 && autoIcon->maximumWidth() == QWIDGETSIZE_MAX);
     popup.savedMask = 3;
+    orientation.store(nr::InvertedPortrait);
     popup.open();
     assert(selectedItem == 3);
+    assertTurnedRow(popup, nr::Portrait);
     assert(!popup.findChild<QFrame *>("dividerLine1")->isHidden());
     popup.hide();
     autoIcon->resize(41, 30);
@@ -361,8 +391,10 @@ static void inactiveRestoresHooks() {
 
 static void optionalTouchHooks() {
     // Only the touch hooks are optional; init enforces them where needed.
-    for (nh_hook *hook = hooks; hook->sym; ++hook)
+    int count = 0;
+    for (nh_hook *hook = hooks; hook->sym; ++hook, ++count)
         assert(hook->optional == (std::strstr(hook->lib, "libkevdevtouch.so") != nullptr));
+    assert(count == 13);
     auto savedTransform = realTransformMap;
     auto savedDevice = realMapFromDevice;
     const std::string bw = versionRecord("391"), twoE = versionRecord("386", "4.38.23828");
@@ -377,6 +409,146 @@ static void optionalTouchHooks() {
     realTransformMap = savedTransform;
     realMapFromDevice = savedDevice;
     puts("PASS: touch hooks optional only where Nickel's native transform is kept");
+}
+
+// Nickel's OrientationManager::setMask on a Clara without a sensor, as
+// disassembled from 4.38.23828 and 4.46.23836. It ignores an unchanged mask.
+// Otherwise it emits aboutToUpdate (ReadingView saves markup), keeps the
+// current orientation when the mask allows it or picks Portrait or Landscape,
+// calls the hooked Qt function, then emits allowedOrientationsUpdated.
+static struct { int stored, lock, updates; std::vector<int> changes; } manager;
+static void stockOrientationChange(QScreen *screen, Qt::ScreenOrientation o) {
+    assert(screen == QGuiApplication::primaryScreen());
+    manager.changes.push_back(o);
+    orientation.store(o);
+}
+static void stockSetMask(int mask) {
+    if (mask == manager.stored) return;
+    manager.stored = mask;
+    ++manager.updates;
+    const int current = orientation.load();
+    const int o = current & mask ? current : mask & nr::Portrait ? nr::Portrait : nr::Landscape;
+    nr_orientation_change(QGuiApplication::primaryScreen(), static_cast<Qt::ScreenOrientation>(o));
+}
+static int stockLockedOrientation(void *) { return manager.lock; }
+// RotatePopupController::onPortrait/onLandscape save the paired lock, read
+// it back through the PLT and apply it.
+static bool lockReadHooked = true;
+static void applyLock(int lock) {
+    manager.lock = lock;
+    stockSetMask(lockReadHooked ? nr_locked_orientation(nullptr) : manager.lock);
+}
+static void stockPortraitSelected(QObject *) { applyLock(5); }
+static void stockLandscapeSelected(QObject *) { applyLock(10); }
+static void stockUpdateMask(void *self, void *controller) {
+    const int allowable = nr_allowable(self, controller);
+    stockSetMask(allowable & nr::Landscape && manager.lock ? manager.lock : allowable);
+}
+static void expectChanges(std::initializer_list<int> expected) {
+    if (manager.changes != std::vector<int>(expected)) {
+        fprintf(stderr, "orientation changes:");
+        for (int o : manager.changes) fprintf(stderr, " %d", o);
+        fprintf(stderr, "; expected");
+        for (int o : expected) fprintf(stderr, " %d", o);
+        fprintf(stderr, "; orientation %d, lock %d, stored %d\n", orientation.load(), manager.lock, manager.stored);
+    }
+    assert(manager.changes == std::vector<int>(expected));
+    manager.changes.clear();
+}
+static void tap(int row) {
+    if (row == nr::Portrait) nr_portrait_selected(nullptr);
+    else nr_landscape_selected(nullptr);
+}
+// Fresh reader with no saved lock, then taps that reach `target` with the
+// lock Nickel would hold there.
+static void reach(void *reader, int target) {
+    flipped.store(0);
+    manager = {};
+    orientation.store(nr::Portrait);
+    nr_update_mask(nullptr, reader);
+    expectChanges({nr::Portrait});
+    const int row = nr::orientationFamily(target);
+    tap(row == nr::Portrait ? nr::Landscape : nr::Portrait);
+    tap(row);
+    if (target != row) tap(row);
+    assert(orientation.load() == target);
+    manager.changes.clear();
+}
+
+static void flipsInReader(void *reader, void *home) {
+    realOrientationChange = stockOrientationChange;
+    realPortraitSelected = stockPortraitSelected;
+    realLandscapeSelected = stockLandscapeSelected;
+    realUpdateMask = stockUpdateMask;
+    realLockedOrientation = stockLockedOrientation;
+    enabled.store(true);
+
+    // Every turn between the four orientations takes one tap, one native
+    // manager update and one orientation change. The other row is upright.
+    const struct { int from, row, to; } turns[] = {
+        {nr::Portrait, nr::Portrait, nr::InvertedPortrait},
+        {nr::Portrait, nr::Landscape, nr::Landscape},
+        {nr::InvertedPortrait, nr::Portrait, nr::Portrait},
+        {nr::InvertedPortrait, nr::Landscape, nr::Landscape},
+        {nr::Landscape, nr::Landscape, nr::InvertedLandscape},
+        {nr::Landscape, nr::Portrait, nr::Portrait},
+        {nr::InvertedLandscape, nr::Landscape, nr::Landscape},
+        {nr::InvertedLandscape, nr::Portrait, nr::Portrait},
+    };
+    for (bool hooked : {true, false}) {
+        // Without the lock-read hook, same-row taps use the direct fallback.
+        lockReadHooked = hooked;
+        for (const auto &turn : turns) {
+            reach(reader, turn.from);
+            const int updates = manager.updates;
+            tap(turn.row);
+            expectChanges({turn.to});
+            const bool fallback = !hooked && nr::orientationFamily(turn.from) == turn.row;
+            if (manager.updates != updates + (fallback ? 0 : 1))
+                fprintf(stderr, "turn %d -> %d: %d manager updates\n", turn.from, turn.to, manager.updates - updates);
+            assert(manager.updates == updates + (fallback ? 0 : 1));
+            // The saved preference stays the paired mask.
+            assert(manager.lock == (turn.row == nr::Portrait ? 5 : 10));
+        }
+    }
+    lockReadHooked = true;
+
+    // Repeated taps on one row keep alternating, each through the manager.
+    reach(reader, nr::Portrait);
+    for (int o : {nr::InvertedPortrait, nr::Portrait, nr::InvertedPortrait, nr::Portrait, nr::InvertedPortrait}) {
+        const int updates = manager.updates;
+        tap(nr::Portrait);
+        expectChanges({o});
+        assert(manager.updates == updates + 1);
+    }
+    // The extra bit is only added to the read right after a same-row tap.
+    assert(nr_locked_orientation(nullptr) == 5);
+
+    // Home, Library and settings stay upright; the book reopens turned.
+    nr_update_mask(nullptr, home);
+    expectChanges({nr::Portrait});
+    nr_update_mask(nullptr, reader);
+    expectChanges({nr::InvertedPortrait});
+    // Unscoped calls, such as a reapply after wake, pass through unchanged.
+    nr_orientation_change(QGuiApplication::primaryScreen(), Qt::InvertedPortraitOrientation);
+    expectChanges({nr::InvertedPortrait});
+
+    // Disabled: every hook passes through and the flip state is left alone.
+    enabled.store(false);
+    orientation.store(nr::Landscape);
+    manager.lock = manager.stored = 10;
+    nr_portrait_selected(nullptr);
+    expectChanges({nr::Portrait});
+    nr_portrait_selected(nullptr);
+    expectChanges({});
+    assert(nr_locked_orientation(nullptr) == 5);
+    nr_update_mask(nullptr, home);
+    expectChanges({});
+    nr_orientation_change(QGuiApplication::primaryScreen(), Qt::PortraitOrientation);
+    expectChanges({nr::Portrait});
+    assert(flipped.load() == nr::Portrait);
+    flipped.store(0);
+    puts("PASS: all eight turns through Nickel's manager or the fallback, reader-only flip and disabled passthrough");
 }
 
 int main(int argc, char **argv) {
@@ -470,6 +642,8 @@ int main(int argc, char **argv) {
     }
     popupSelectionAndWidth();
     allMasksSelectVisibleRow();
+    reader.audiobook = false;
+    flipsInReader(static_cast<AbstractController *>(&reader), static_cast<AbstractController *>(&settings));
     inactiveRestoresHooks();
     optionalTouchHooks();
     puts("PASS: rotation popup hides only the orphan separator, including after show");

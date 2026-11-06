@@ -14,6 +14,11 @@ bool supportedVersionRecord(const std::string &record);
 bool readingController(const char *name);
 bool validOrientation(int orientation);
 Point rotatePoint(Point point, int orientation, int portraitWidth, int portraitHeight);
+// Portrait or Landscape for an orientation and its 180-degree turn, else 0.
+int orientationFamily(int orientation);
+// The orientation to show: in the reader, each family in `flipped` turns
+// 180 degrees; elsewhere both stay upright. Other values pass through.
+int applyFlip(int orientation, int flipped, bool reader);
 
 // Used only while calling Nickel's permission or reading-menu functions.
 // Nesting must restore the previous policy, including when a call throws.
