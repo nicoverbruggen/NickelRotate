@@ -110,8 +110,10 @@ static void invalidatePopupLayout(QLayout *layout) {
     layout->invalidate();
 }
 
-// Nickel has no translated label for the inverted orientations, so the row in
-// use keeps its translated text plus " 180°" and shows its icon upside down.
+// Nickel has no translated label for the inverted orientations. Each label
+// names where its tap goes: tapping the row in use turns it, so while upright
+// that row shows its translated text plus " 180°" and an upside-down icon.
+// While turned it shows the plain label, and the other row is always plain.
 static QString turnedSuffix() { return QString::fromUtf8(" 180\u00b0"); }
 
 static void setRowText(QLabel *label, bool turned) {
@@ -125,11 +127,12 @@ static void setRowText(QLabel *label, bool turned) {
 static void markTurnedRow(QWidget *popup) {
     const int current = orientation.load(std::memory_order_acquire);
     for (int row : {nr::Portrait, nr::Landscape}) {
-        const bool turned = current == (row == nr::Portrait ? nr::InvertedPortrait : nr::InvertedLandscape);
+        // Only the upright row in use offers the turn.
+        const bool showTurn = current == row;
         if (auto *label = popup->findChild<QLabel *>(QString::fromLatin1(row == nr::Portrait ? "labelPortrait" : "labelLandscape")))
-            setRowText(label, turned);
+            setRowText(label, showTurn);
         auto *icon = popup->findChild<QLabel *>(QString::fromLatin1(row == nr::Portrait ? "portraitImage" : "landscapeImage"));
-        if (!turned || !icon) continue;
+        if (!showTurn || !icon) continue;
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
         const QPixmap pixmap = icon->pixmap(Qt::ReturnByValue);
 #else

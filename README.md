@@ -11,7 +11,7 @@ NickelRotate is experimental. Rotation and touch have been tested on Clara BW an
 
 The reading menu gains Kobo's native rotation button with Portrait and Landscape options. Auto rotation is hidden because these Clara models have no orientation sensor. When no orientation lock is saved, the popup highlights the current orientation. Its width fits both selected icon states, so switching options does not resize it.
 
-Tapping the orientation that is already selected turns the reader 180 degrees, and tapping it again turns it back. Choosing the other orientation shows it upright. While turned, the popup shows the option in use as its translated name followed by "180°", with its icon upside down. The turn lasts until the next reboot. Home, Library and general settings stay upright, and the book reopens turned.
+Tapping the orientation that is already selected turns the reader 180 degrees, and tapping it again turns it back. Choosing the other orientation shows it upright. The popup shows where each tap goes: while upright, the option in use reads its translated name followed by "180°", with its icon upside down; while turned, it shows the plain name. The turn lasts until the next reboot. Home, Library and general settings stay upright, and the book reopens turned.
 
 Kobo saves the reading orientation in its existing preference. NickelRotate permits landscape in the reader, table of contents, advanced font settings, annotation entry and bookmarks. Kobo's controller restrictions still apply, including for audiobooks. Returning to the reader restores the reading preference.
 

@@ -203,17 +203,19 @@ static QObject *stockWidthPopup(QObject *object, QObject *) {
     return object;
 }
 
-// The row in use reads "<translated label> 180°" with an upside-down icon
-// while the reader is turned; every other row is unchanged.
-static void assertTurnedRow(QWidget &popup, int current, const QString &portrait = "Portrait",
+// Each label names where its tap goes. The row in use reads
+// "<translated label> 180°" with an upside-down icon while it is upright,
+// and its plain label while turned; the other row is always plain.
+// `labelled` is the row expected to show the turn, or 0 for none.
+static void assertTurnedRow(QWidget &popup, int labelled, const QString &portrait = "Portrait",
                             const QString &landscape = "Landscape") {
     const QString suffix = QString::fromUtf8(" 180\u00b0");
     for (int row : {nr::Portrait, nr::Landscape}) {
-        const bool turned = current == row * 4;
+        const bool turned = labelled == row;
         auto *label = popup.findChild<QLabel *>(row == nr::Portrait ? "labelPortrait" : "labelLandscape");
         const QString base = row == nr::Portrait ? portrait : landscape;
         if (label->text() != (turned ? base + suffix : base))
-            fprintf(stderr, "row %d label '%s' with orientation %d\n", row, qPrintable(label->text()), current);
+            fprintf(stderr, "row %d label '%s', expected turn on row %d\n", row, qPrintable(label->text()), labelled);
         assert(label->text() == (turned ? base + suffix : base));
         auto *icon = popup.findChild<QLabel *>(row == nr::Portrait ? "portraitImage" : "landscapeImage");
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
@@ -261,7 +263,7 @@ static void popupSelectionAndWidth() {
                         assert(popup.width() == firstHint);
                         assert(popup.width() >= popup.layout()->totalSizeHint().width());
                         assert(selectedItem == (requested == 0 || requested == 3 || requested == 15 ? row : requested));
-                        assertTurnedRow(popup, current, popup.portraitText, popup.landscapeText);
+                        assertTurnedRow(popup, current == row ? row : 0, popup.portraitText, popup.landscapeText);
                         popup.hide();
                         // The device's hidden icon goes from 100 to 41 pixels
                         // after layout. The next open must keep the same visible width.
@@ -281,7 +283,7 @@ static void popupSelectionAndWidth() {
     orientation.store(nr::InvertedPortrait);
     popup.open();
     assert(selectedItem == 3);
-    assertTurnedRow(popup, nr::Portrait);
+    assertTurnedRow(popup, 0);
     assert(!popup.findChild<QFrame *>("dividerLine1")->isHidden());
     popup.hide();
     autoIcon->resize(41, 30);

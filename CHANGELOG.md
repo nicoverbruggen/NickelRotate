@@ -1,11 +1,11 @@
 # Changelog
 
-## v0.1.1
+## v0.2.0
 
 ### Added
 
 - Choosing the selected orientation again turns the reader 180 degrees, and choosing it once more turns it back. The other orientation is always shown upright. The turn lasts until reboot, and views outside the reader stay upright. Rotation and touch in all four orientations were confirmed on Clara Colour N367 with firmware 4.46.23852.
-- While turned, the popup shows the option in use with "180°" after its translated name and an upside-down icon. This has not been tested on a device yet.
+- The popup shows where each tap goes: while upright, the option in use shows "180°" after its translated name and an upside-down icon; while turned, it shows the plain name. This has not been tested on a device yet.
 - Firmware checks for 4.38.23852 and 4.46.23852, the current releases.
 
 ### Changed
