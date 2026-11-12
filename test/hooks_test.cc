@@ -224,6 +224,7 @@ static void assertTurnedRow(QWidget &popup, int labelled, const QString &portrai
         const QImage image = icon->pixmap()->toImage();
 #endif
         const QPoint marker = turned ? QPoint(image.width() - 1, image.height() - 1) : QPoint(0, 0);
+        if (enabled.load()) assert(image.width() == 42); // unselected icon
         assert(image.pixel(marker) == qRgb(255, 255, 255));
     }
 }
@@ -262,7 +263,8 @@ static void popupSelectionAndWidth() {
                         }
                         assert(popup.width() == firstHint);
                         assert(popup.width() >= popup.layout()->totalSizeHint().width());
-                        assert(selectedItem == (requested == 0 || requested == 3 || requested == 15 ? row : requested));
+                        // Only the hidden Auto row is selected; no visible row is highlighted.
+                        assert(selectedItem == (nr::Portrait | nr::Landscape));
                         assertTurnedRow(popup, current == row ? row : 0, popup.portraitText, popup.landscapeText);
                         popup.hide();
                         // The device's hidden icon goes from 100 to 41 pixels
@@ -293,27 +295,26 @@ static void popupSelectionAndWidth() {
 
 static void recordSelectedItem(QWidget *, int selected) { selectedItem = selected; }
 
-// Nickel passes masks with any mix of the four orientation bits. Auto is
-// hidden, so every mask that allows both a portrait and a landscape
-// orientation must highlight the current row; every other mask passes through.
-static void allMasksSelectVisibleRow() {
+// Each label names where its tap goes, so no visible row is highlighted.
+// Whatever mask Nickel passes, select the hidden Auto row (Nickel's own 3)
+// in every orientation; disabled passes the mask through.
+static void allMasksSelectNoVisibleRow() {
     realSelectedItem = recordSelectedItem;
-    enabled.store(true);
     QWidget popup;
-    for (int current : {nr::Portrait, nr::Landscape}) {
-        orientation.store(current);
-        for (int mask = 0; mask < 16; ++mask) {
-            nr_selected_item(&popup, mask);
-            const bool portrait = mask & (nr::Portrait | nr::InvertedPortrait);
-            const bool landscape = mask & (nr::Landscape | nr::InvertedLandscape);
-            const int expected = mask == 0 || (portrait && landscape) ? current : mask;
-            if (selectedItem != expected)
-                fprintf(stderr, "mask %d with current %d selected %d, expected %d\n", mask, current, selectedItem, expected);
-            assert(selectedItem == expected);
+    for (bool active : {true, false}) {
+        enabled.store(active);
+        for (int current : {nr::Portrait, nr::Landscape, nr::InvertedPortrait, nr::InvertedLandscape}) {
+            orientation.store(current);
+            for (int mask = 0; mask < 16; ++mask) {
+                nr_selected_item(&popup, mask);
+                const int expected = active ? nr::Portrait | nr::Landscape : mask;
+                if (selectedItem != expected)
+                    fprintf(stderr, "mask %d with current %d selected %d, expected %d\n", mask, current, selectedItem, expected);
+                assert(selectedItem == expected);
+            }
         }
     }
-    enabled.store(false);
-    puts("PASS: every orientation mask highlights a visible row");
+    puts("PASS: no visible row is highlighted for any mask or orientation, with disabled passthrough");
 }
 
 static void writeFile(const char *path, const std::string &text) {
@@ -643,7 +644,7 @@ int main(int argc, char **argv) {
         assert(first->isVisible() == !active && second->isVisible());
     }
     popupSelectionAndWidth();
-    allMasksSelectVisibleRow();
+    allMasksSelectNoVisibleRow();
     reader.audiobook = false;
     flipsInReader(static_cast<AbstractController *>(&reader), static_cast<AbstractController *>(&settings));
     inactiveRestoresHooks();

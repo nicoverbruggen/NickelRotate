@@ -16,7 +16,7 @@ The popup constructor hook hides the separator above Portrait and prepares the w
 
 The constructor adds 12 pixels to the right content margin of each visible label. It then measures the visible layout with each option selected, restores the current orientation, and fixes the hidden Auto icon's width so the native formula fits the wider layout. It rounds up by at most two pixels when the visible layout is wider than Auto's text. This keeps the initial size and the later native `setFixedSize` call consistent. Native height and positioning still use Nickel's own calculations. This width formula was inspected on 4.38.23684, 4.38.23697, 4.45.23697 and 4.46.23836.
 
-The selection hook only replaces the hidden Auto highlight with the current orientation. Any mask that allows both a portrait and a landscape orientation, including 0, 3 and 15, selects Auto in Nickel and is replaced. Nickel also supplies the paired Portrait and Landscape masks, 5 and 10, which pass through unchanged. The constructor preserves the ARM return value. Hook targets must be globally bound functions; NickelHook rejects weak symbols such as the generated `setupUi` function.
+The selection hook highlights no visible row, because each label names where its tap goes rather than the current orientation. Nickel's selection only swaps the icon pixmaps, so whatever mask Nickel passes, the hook selects Auto's own mask, 3, which highlights only the hidden Auto row. The saved lock is not affected. The constructor preserves the ARM return value. Hook targets must be globally bound functions; NickelHook rejects weak symbols such as the generated `setupUi` function.
 
 ## Turning 180 degrees
 

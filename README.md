@@ -9,7 +9,7 @@ NickelRotate is experimental. Rotation and touch have been tested on Clara BW an
 
 ## What it does
 
-The reading menu gains Kobo's native rotation button with Portrait and Landscape options. Auto rotation is hidden because these Clara models have no orientation sensor. When no orientation lock is saved, the popup highlights the current orientation. Its width fits both selected icon states, so switching options does not resize it.
+The reading menu gains Kobo's native rotation button with Portrait and Landscape options. Auto rotation is hidden because these Clara models have no orientation sensor. No option is highlighted, because each label names where its tap goes rather than the current orientation. The popup's width fits every icon and label state, so it never resizes.
 
 Tapping the orientation that is already selected turns the reader 180 degrees, and tapping it again turns it back. Choosing the other orientation shows it upright. The popup shows where each tap goes: while upright, the option in use reads its translated name followed by "180°", with its icon upside down; while turned, it shows the plain name. The turn lasts until the next reboot. Home, Library and general settings stay upright, and the book reopens turned.
 
@@ -37,7 +37,7 @@ Clara BW and Colour require **4.45 or newer within 4.x**. Experimental Clara HD 
 
 All five model revisions above are enabled. P365 uses the same implementation as N365. HD, 2E and P365 remain unverified without device tests. Devices with other hardware UUIDs stay inactive.
 
-The required firmware hooks have been checked on 4.38.23684, 4.38.23697, 4.38.23828, 4.38.23852, 4.45.23697, 4.46.23836 and 4.46.23852. 4.38.23852 (Clara HD, Clara 2E) and 4.46.23852 (Clara BW, Clara Colour) are the current releases; 4.38.23828 and both current releases are newer than the NickelBench database, so they were checked only with `test/verify_firmware.py` against Kobo's official update packages. Later 4.x versions remain unverified. All eleven reader hooks must resolve before the mod activates, and the two touch hooks must resolve on every model except Clara 2E, which keeps Nickel's own touch transform. The final v0.1 popup fixes have been confirmed on the BW; they have not been retested on the Colour. The 180-degree turn, including its touch mapping, has been confirmed on the Colour with firmware 4.46.23852; the popup's 180° label has not been tested on a device yet. Broader checks such as text selection, sleep/wake, EPUB and on-device behaviour on 4.46 remain incomplete.
+The required firmware hooks have been checked on 4.38.23684, 4.38.23697, 4.38.23828, 4.38.23852, 4.45.23697, 4.46.23836 and 4.46.23852. 4.38.23852 (Clara HD, Clara 2E) and 4.46.23852 (Clara BW, Clara Colour) are the current releases; 4.38.23828 and both current releases are newer than the NickelBench database, so they were checked only with `test/verify_firmware.py` against Kobo's official update packages. Later 4.x versions remain unverified. All eleven reader hooks must resolve before the mod activates, and the two touch hooks must resolve on every model except Clara 2E, which keeps Nickel's own touch transform. The final v0.1 popup fixes have been confirmed on the BW; they have not been retested on the Colour. The 180-degree turn, including its touch mapping, has been confirmed on the Colour with firmware 4.46.23852, along with the popup's 180° labels. Broader checks such as text selection, sleep/wake, EPUB and on-device behaviour on 4.46 remain incomplete.
 
 ## Safety
 

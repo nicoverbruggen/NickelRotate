@@ -157,9 +157,9 @@ static void preparePopupWidth(QWidget *popup) {
         label->setContentsMargins(margins.left(), margins.top(), margins.right() + 12, margins.bottom());
     }
     int width = 0;
-    // setSelectedItem only changes pixmaps. Measure both states before any
-    // paint, with the longer turned labels, then show the current orientation
-    // until Nickel loads its lock.
+    // setSelectedItem only changes pixmaps. Measure both rows selected before
+    // any paint, with the longer turned labels, then select the hidden Auto
+    // row so no visible row is highlighted.
     QList<QLabel *> rowLabels;
     for (const char *name : {"labelPortrait", "labelLandscape"})
         if (auto *label = popup->findChild<QLabel *>(QString::fromLatin1(name))) rowLabels.append(label);
@@ -170,8 +170,7 @@ static void preparePopupWidth(QWidget *popup) {
         width = qMax(width, layout->totalSizeHint().width());
     }
     for (QLabel *label : rowLabels) setRowText(label, false);
-    const int current = orientation.load(std::memory_order_acquire);
-    realSelectedItem(popup, nr::orientationFamily(current) == nr::Landscape ? nr::Landscape : nr::Portrait);
+    realSelectedItem(popup, nr::Portrait | nr::Landscape);
     markTurnedRow(popup);
     invalidatePopupLayout(layout);
 
@@ -204,17 +203,10 @@ NR_EXPORT QObject *nr_rotate_popup(QObject *popup, QObject *parent) {
 
 NR_EXPORT void nr_selected_item(QWidget *popup, int selected) {
     if (!enabled.load(std::memory_order_acquire)) { realSelectedItem(popup, selected); return; }
-    // No lock, or any mask allowing both portrait and landscape, selects Auto
-    // in Nickel. Auto is hidden here, so show the current orientation without
-    // saving a lock. Paired masks such as 5 and 10 pass through unchanged.
-    const bool anyPortrait = selected & (nr::Portrait | nr::InvertedPortrait);
-    const bool anyLandscape = selected & (nr::Landscape | nr::InvertedLandscape);
-    if (selected == 0 || (anyPortrait && anyLandscape)) {
-        const int current = orientation.load(std::memory_order_acquire);
-        selected = current == nr::Landscape || current == nr::InvertedLandscape
-            ? nr::Landscape : nr::Portrait;
-    }
-    realSelectedItem(popup, selected);
+    // Each label names where its tap goes, not the current orientation, so
+    // highlight no visible row. Nickel's Auto mask selects only the hidden
+    // Auto row; the selection is just the icons, and the lock is not saved.
+    realSelectedItem(popup, nr::Portrait | nr::Landscape);
     markTurnedRow(popup);
 }
 
