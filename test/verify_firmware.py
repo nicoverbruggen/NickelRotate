@@ -45,7 +45,7 @@ if len(sys.argv) != 4:
 nickel, touch, plugin = map(Elf, sys.argv[1:])
 source = (pathlib.Path(__file__).parent.parent / 'src/nickelrotate.cc').read_text()
 hooks = re.findall(r'\.sym = "([^"]+)", \.sym_new = "([^"]+)", \.lib = "([^"]+)"', source)
-assert len(hooks) == 8
+assert len(hooks) == 13
 for symbol, replacement, library in hooks:
     firmware = touch if library.endswith('libkevdevtouch.so') else nickel
     assert symbol in firmware.plt(), f'missing PLT call for {symbol}'
@@ -57,4 +57,4 @@ assert '_ZTI18AbstractController' in nickel.definitions()
 assert 'NickelHook' in plugin.definitions()
 assert b'nh.nickelrotate' in plugin.data
 assert struct.unpack_from('<I', plugin.data, 36)[0] & 0x400, 'expected hard-float ABI'
-print('PASS: all eight firmware PLT hooks, controller RTTI, plugin exports and ARM hard-float ABI')
+print('PASS: all thirteen firmware PLT hooks, controller RTTI, plugin exports and ARM hard-float ABI')

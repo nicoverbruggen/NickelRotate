@@ -4,6 +4,11 @@ Clara BW and Clara Colour, firmware 4.45 and newer within 4.x.
 Experimental Clara HD and Clara 2E, firmware 4.38.23684 and newer within 4.x.
 Firmware 5.x is excluded.
 Open a book, open its reading menu, and choose Portrait or Landscape.
+Choose the selected option again to turn the reader 180 degrees.
+The other option is always shown upright. Each option shows where
+its tap goes: the option in use shows 180° while upright. The turn
+is kept until reboot. It is confirmed on Clara Colour N367 with
+firmware 4.46.23852.
 Auto rotation is unavailable. Home, Library and general settings stay portrait.
 The selected reading orientation uses Kobo's existing saved preference.
 

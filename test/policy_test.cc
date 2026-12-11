@@ -100,5 +100,25 @@ int main() {
             same(nr::rotatePoint(p, o == 2 ? 8 : o == 8 ? 2 : o, tw,th), x,y);
         }
     }
-    puts("PASS: device gates, reader scope, nested permissions, touch corners and inverse mappings");
+
+    // A 180-degree turn of either orientation stays in its row's family.
+    assert(nr::orientationFamily(nr::Portrait) == nr::Portrait);
+    assert(nr::orientationFamily(nr::InvertedPortrait) == nr::Portrait);
+    assert(nr::orientationFamily(nr::Landscape) == nr::Landscape);
+    assert(nr::orientationFamily(nr::InvertedLandscape) == nr::Landscape);
+    for (int o : {0, 3, 5, 10, 15, 16, -1}) assert(nr::orientationFamily(o) == 0);
+
+    // The reader shows each family flipped when its bit is set; everywhere
+    // else stays upright. Masks and unknown values pass through unchanged.
+    for (int flipped = 0; flipped < 4; ++flipped) {
+        for (int o : {1, 2, 4, 8}) {
+            const int base = nr::orientationFamily(o);
+            const int inverted = base == nr::Portrait ? nr::InvertedPortrait : nr::InvertedLandscape;
+            assert(nr::applyFlip(o, flipped, true) == (flipped & base ? inverted : base));
+            assert(nr::applyFlip(o, flipped, false) == base);
+        }
+        for (int o : {0, 3, 5, 10, 16})
+            for (bool reader : {false, true}) assert(nr::applyFlip(o, flipped, reader) == o);
+    }
+    puts("PASS: device gates, reader scope, nested permissions, touch corners, inverse mappings and 180-degree flips");
 }
